@@ -13,6 +13,7 @@ import { useCamera } from './hooks/useCamera';
 import { useWebSocket } from './hooks/useWebSocket';
 import { useDrawingEngine } from './hooks/useDrawingEngine';
 import { exportArtworkPng, renderArtworkThumbnail } from './utils/drawing';
+import { smoothStrokes } from './utils/smoothing';
 import { getDoodleName } from './utils/doodles';
 import { ZOOM_LIMITS, APP_META } from './data/mockData';
 import {
@@ -96,6 +97,7 @@ export default function App() {
     canRedo,
     commitStroke,
     commitStrokes,
+    replaceStrokes,
     clear: clearCanvas,
     undo,
     redo,
@@ -400,6 +402,20 @@ export default function App() {
     [commitStrokes, notify]
   );
 
+  const handleSmooth = useCallback(() => {
+    if (isEmpty) {
+      notify('Nothing to smooth yet.');
+      return;
+    }
+    const next = smoothStrokes(strokes);
+    if (!next.changed) {
+      notify('Strokes are already smooth.');
+      return;
+    }
+    replaceStrokes(next.strokes);
+    notify('Strokes smoothed. Use Undo to restore them.');
+  }, [isEmpty, notify, replaceStrokes, strokes]);
+
   const handleOpenGesture = useCallback(() => {
     setSidebarActive('gesture');
     openSection('gesture');
@@ -560,6 +576,8 @@ export default function App() {
                 canRedo={canRedo}
                 onUndo={undo}
                 onRedo={redo}
+                onSmooth={handleSmooth}
+                canSmooth={!isEmpty}
                 onClear={requestClear}
                 zoom={zoom}
                 onZoomIn={zoomIn}

@@ -4,7 +4,7 @@ AirCanvas is a browser-based virtual drawing studio. You draw on a canvas with a
 
 **Live app:** https://aircanvas-seven.vercel.app/
 
-- Dark editor with a fixed **1280 × 800** document, color palette, brush size control, eraser, undo/redo, clear and PNG export.
+- Dark editor with a fixed **1280 × 800** document, color palette, brush size control, eraser, undo/redo, one-click stroke smoothing, clear and PNG export.
 - Save artworks in the browser with IndexedDB. Name, rename, open and delete them from the Gallery.
 - Live webcam preview with permission handling, camera selection and clear error messages.
 - Real hand tracking through the Python backend. Hand landmarks draw on the canvas in Point Mode and Pinch Mode with a smooth hand cursor.
@@ -149,8 +149,9 @@ The suite covers gesture thresholds and stability, doodle sign recognition and h
 1. Pick a color in the left sidebar and set the brush size in the Inspector.
 2. Choose **Brush** (`B`) or **Eraser** (`E`) and drag on the canvas.
 3. Use **Undo** (`Ctrl+Z`) and **Redo** (`Ctrl+Shift+Z` or `Ctrl+Y`) to step through history.
-4. **Clear** asks for confirmation before it removes the drawing. Clear is also an undo step.
-5. **Export PNG** downloads `aircanvas-YYYYMMDD-HHMMSS.png` at full 1280 × 800 size, without guides, webcam preview or UI.
+4. Press **Smooth** (the sparkle button in the canvas toolbar) to remove shake from all drawn strokes. It is one undo step. Export and Save use the smooth strokes.
+5. **Clear** asks for confirmation before it removes the drawing. Clear is also an undo step.
+6. **Export PNG** downloads `aircanvas-YYYYMMDD-HHMMSS.png` at full 1280 × 800 size, without guides, webcam preview or UI.
 
 Shortcuts: `B` brush, `E` eraser, `D` debug, `Ctrl+S` save, `Ctrl+Shift+S` save a copy, `Ctrl+Z` undo, `Ctrl+Shift+Z` / `Ctrl+Y` redo, `Esc` closes dialogs and the inspector.
 
@@ -223,8 +224,8 @@ Turn on **Inspector → Doodles → Hand-sign doodles** (off by default). With t
 ### Drawing engine details
 
 - Background and guides are drawn on a separate canvas layer. Artwork is drawn on a transparent layer, so eraser strokes use `destination-out` and only remove ink.
-- Each finished stroke stores `{ id, tool, color, size, points }`. History is a list of actions (`stroke`, `batch` or `clear`) with a cursor. Undo/redo only move the cursor, so clearing is recoverable and redo is dropped after a new action.
-- Smoothing is modular in `src/utils/smoothing.js`: EMA, One Euro and Adaptive. Strength `0` means raw input.
+- Each finished stroke stores `{ id, tool, color, size, points }`. History is a list of actions (`stroke`, `batch`, `replace` or `clear`) with a cursor. Undo/redo only move the cursor, so clearing is recoverable and redo is dropped after a new action.
+- Smoothing is modular in `src/utils/smoothing.js`: EMA, One Euro and Adaptive. Strength `0` means raw input. The **Smooth** button runs `smoothStrokes` in the browser: it resamples each finished stroke and averages nearby points to remove shake.
 - PNG export redraws the background (without guides), composites the artwork layer, and downloads the PNG. Webcam preview and UI are never included.
 
 ### Webcam details

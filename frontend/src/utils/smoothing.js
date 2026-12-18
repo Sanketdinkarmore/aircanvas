@@ -104,6 +104,70 @@ export function createSmoother(algorithm, strength) {
   return new EmaSmoother(strength);
 }
 
+// Post-process smoothing for finished strokes (the Smooth button).
+// It runs fully in the browser: it resamples each stroke at an even distance,
+// then averages each point with its two neighbors several times. The start and
+// end points stay fixed, so letters keep their shape.
+const SMOOTH_SAMPLE_STEP = 3;
+const SMOOTH_PASSES = 5;
+
+function resamplePoints(points, step) {
+  const out = [{ ...points[0] }];
+  let prev = points[0];
+  let carry = 0;
+  for (let i = 1; i < points.length; i += 1) {
+    const cur = points[i];
+    const segLength = Math.hypot(cur.x - prev.x, cur.y - prev.y);
+    if (segLength === 0) continue;
+    let along = 0;
+    while (carry + (segLength - along) >= step) {
+      along += step - carry;
+      const t = along / segLength;
+      out.push({ x: prev.x + (cur.x - prev.x) * t, y: prev.y + (cur.y - prev.y) * t });
+      carry = 0;
+    }
+    carry += segLength - along;
+    prev = cur;
+  }
+  const last = points[points.length - 1];
+  const tail = out[out.length - 1];
+  if (Math.hypot(last.x - tail.x, last.y - tail.y) > 0.01) out.push({ ...last });
+  return out;
+}
+
+function smoothPoints(points) {
+  let current = resamplePoints(points, SMOOTH_SAMPLE_STEP);
+  for (let pass = 0; pass < SMOOTH_PASSES; pass += 1) {
+    if (current.length < 3) break;
+    const next = new Array(current.length);
+    next[0] = current[0];
+    next[current.length - 1] = current[current.length - 1];
+    for (let i = 1; i < current.length - 1; i += 1) {
+      next[i] = {
+        x: current[i - 1].x * 0.25 + current[i].x * 0.5 + current[i + 1].x * 0.25,
+        y: current[i - 1].y * 0.25 + current[i].y * 0.5 + current[i + 1].y * 0.25,
+      };
+    }
+    current = next;
+  }
+  return current;
+}
+
+/**
+ * Returns a smoothed copy of every stroke with 3 or more points.
+ * `changed` is false when no stroke had enough points to smooth.
+ */
+export function smoothStrokes(strokes) {
+  let changed = false;
+  const next = (strokes || []).map((stroke) => {
+    const points = stroke.points;
+    if (!points || points.length < 3) return stroke;
+    changed = true;
+    return { ...stroke, points: smoothPoints(points) };
+  });
+  return { strokes: next, changed };
+}
+
 /**
  * Dedicated stabilizer for the tracked hand point.
  * The resting cutoff removes small landmark shake, while beta lets fast hand

@@ -8,7 +8,10 @@ function applyActions(actions, cursor) {
   for (let index = 0; index < cursor; index += 1) {
     const action = actions[index];
     if (action.type === 'clear') strokes.length = 0;
-    else if (action.type === 'batch') strokes.push(...action.strokes);
+    else if (action.type === 'replace') {
+      strokes.length = 0;
+      strokes.push(...action.strokes);
+    } else if (action.type === 'batch') strokes.push(...action.strokes);
     else strokes.push(action.stroke);
   }
   return strokes;
@@ -35,6 +38,15 @@ export function useDrawingEngine() {
     setHistory((prev) => {
       const actions = prev.actions.slice(0, prev.cursor);
       actions.push({ type: 'batch', strokes: batch });
+      return { actions, cursor: actions.length };
+    });
+  }, []);
+
+  // Replace every stroke in one undo step (used by the Smooth button).
+  const replaceStrokes = useCallback((nextStrokes) => {
+    setHistory((prev) => {
+      const actions = prev.actions.slice(0, prev.cursor);
+      actions.push({ type: 'replace', strokes: nextStrokes });
       return { actions, cursor: actions.length };
     });
   }, []);
@@ -70,6 +82,7 @@ export function useDrawingEngine() {
     canRedo: history.cursor < history.actions.length,
     commitStroke,
     commitStrokes,
+    replaceStrokes,
     clear,
     undo,
     redo,

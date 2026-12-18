@@ -1,4 +1,4 @@
-import { Brush, Eraser, Minus, Plus, Redo2, Trash2, Undo2 } from 'lucide-react';
+import { Brush, Eraser, Minus, Plus, Redo2, Sparkles, Trash2, Undo2 } from 'lucide-react';
 import { ZOOM_LIMITS } from '../data/mockData';
 
 export default function FloatingToolbar({
@@ -8,6 +8,8 @@ export default function FloatingToolbar({
   canRedo,
   onUndo,
   onRedo,
+  onSmooth,
+  canSmooth,
   onClear,
   zoom,
   onZoomIn,
@@ -61,6 +63,16 @@ export default function FloatingToolbar({
         onClick={onRedo}
       >
         <Redo2 size={17} strokeWidth={1.9} aria-hidden="true" />
+      </button>
+      <button
+        type="button"
+        className="tool-btn tip-top"
+        data-tip={canSmooth ? 'Smooth strokes' : 'Nothing to smooth'}
+        aria-label="Smooth drawn strokes"
+        disabled={!canSmooth}
+        onClick={onSmooth}
+      >
+        <Sparkles size={17} strokeWidth={1.9} aria-hidden="true" />
       </button>
       <button
         type="button"
