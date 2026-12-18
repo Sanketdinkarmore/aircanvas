@@ -1,0 +1,19 @@
+# Render Blueprint for the AirCanvas backend.
+# Create a Blueprint from this repository in Render, then set CORS_ORIGINS to
+# the public frontend origin (for example https://aircanvas.vercel.app).
+
+services:
+  - type: web
+    name: aircanvas-api
+    runtime: docker
+    plan: free
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: CORS_ORIGINS
+        sync: false
+      - key: DEFAULT_GESTURE_MODE
+        value: point

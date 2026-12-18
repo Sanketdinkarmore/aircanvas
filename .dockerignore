@@ -1,0 +1,10 @@
+.venv
+.git
+.gitignore
+.freebuff
+frontend
+backend/tests
+**/__pycache__
+**/*.pyc
+.env
+*.log
