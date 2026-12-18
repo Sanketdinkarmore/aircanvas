@@ -26,6 +26,46 @@ function clamp(value, min, max) {
   return Math.min(max, Math.max(min, value));
 }
 
+// Live latency compensation. A frame result arrives some time after the hand
+// moved (network round trip + backend work). The cursor and ink use a short
+// forward prediction from the recent hand velocity, so they stay near the
+// present hand position. With a local backend the round trip is short and the
+// prediction is almost zero.
+const MAX_HAND_SPEED = 2.6; // document pixels per millisecond
+const MAX_PREDICT_MS = 400;
+const PREDICT_FACTOR = 0.85;
+
+function predictHandPoint(previous, point, now, latencyMs) {
+  const latency = Number(latencyMs);
+  const horizon = clamp(
+    Number.isFinite(latency) ? latency * PREDICT_FACTOR : 0,
+    0,
+    MAX_PREDICT_MS
+  );
+  if (!previous) {
+    return {
+      x: point.x,
+      y: point.y,
+      state: { x: point.x, y: point.y, t: now, vx: 0, vy: 0 },
+    };
+  }
+
+  const dt = Math.max(8, now - previous.t);
+  let vx = previous.vx * 0.55 + ((point.x - previous.x) / dt) * 0.45;
+  let vy = previous.vy * 0.55 + ((point.y - previous.y) / dt) * 0.45;
+  const speed = Math.hypot(vx, vy);
+  if (speed > MAX_HAND_SPEED) {
+    vx = (vx / speed) * MAX_HAND_SPEED;
+    vy = (vy / speed) * MAX_HAND_SPEED;
+  }
+
+  return {
+    x: clamp(point.x + vx * horizon, 0, DOC_WIDTH),
+    y: clamp(point.y + vy * horizon, 0, DOC_HEIGHT),
+    state: { x: point.x, y: point.y, t: now, vx, vy },
+  };
+}
+
 export default function DrawingCanvas({
   activeTool,
   color,
@@ -54,6 +94,7 @@ export default function DrawingCanvas({
   const strokeRef = useRef(null);
   const handStrokeRef = useRef(null);
   const handStabilizerRef = useRef(null);
+  const handPredictRef = useRef(null);
   const handModeRef = useRef(null);
   const pointerInsideRef = useRef(false);
   const settingsRef = useRef(null);
@@ -148,6 +189,7 @@ export default function DrawingCanvas({
 
       if (!snapshot || !snapshot.hand_detected) {
         handStabilizerRef.current = null;
+        handPredictRef.current = null;
         handModeRef.current = null;
         finishHandStroke();
         hideHandCursor();
@@ -160,6 +202,7 @@ export default function DrawingCanvas({
       const ctx = artworkCanvasRef.current?.getContext('2d');
       if (!rawPoint || !sheet) {
         handStabilizerRef.current = null;
+        handPredictRef.current = null;
         handModeRef.current = null;
         finishHandStroke();
         hideHandCursor();
@@ -174,10 +217,19 @@ export default function DrawingCanvas({
       const now = performance.now();
       if (!handStabilizerRef.current || handModeRef.current !== snapshot.mode) {
         handStabilizerRef.current = createHandStabilizer();
+        handPredictRef.current = null;
         handModeRef.current = snapshot.mode;
       }
-      // Stabilize the tracked point before it moves the cursor or draws ink.
-      const point = handStabilizerRef.current.push({ x: mapped.x, y: mapped.y, t: now });
+      // Move the old sample forward to the present time, then stabilize it
+      // before it moves the cursor or draws ink.
+      const predicted = predictHandPoint(
+        handPredictRef.current,
+        mapped,
+        now,
+        snapshot.client_latency_ms
+      );
+      handPredictRef.current = predicted.state;
+      const point = handStabilizerRef.current.push({ x: predicted.x, y: predicted.y, t: now });
       const layoutX = (point.x / DOC_WIDTH) * sheet.clientWidth;
       const layoutY = (point.y / DOC_HEIGHT) * sheet.clientHeight;
 
@@ -267,6 +319,7 @@ export default function DrawingCanvas({
     return () => {
       unsubscribe();
       handStabilizerRef.current = null;
+      handPredictRef.current = null;
       handModeRef.current = null;
       finishHandStroke();
       hideHandCursor();

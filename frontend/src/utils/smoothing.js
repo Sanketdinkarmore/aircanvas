@@ -105,14 +105,17 @@ export function createSmoother(algorithm, strength) {
 }
 
 /**
- * Dedicated stabilizer for the tracked hand point (at about 15 FPS).
- * The low resting cutoff removes small landmark shake, while beta lets fast
- * hand motion pass with little delay. The values are tuned for document pixels.
+ * Dedicated stabilizer for the tracked hand point.
+ * The resting cutoff removes small landmark shake, while beta lets fast hand
+ * motion pass with little delay. The values are tuned for document pixels.
  * A small deadband holds the output still until the filtered point moves far
  * enough, so the cursor does not tremble when the hand rests.
+ * The tracked point arrives at the real round-trip rate (often 3-10 FPS on a
+ * remote backend), so a small cutoff lag would move the cursor far behind the
+ * hand. DrawingCanvas predicts the point forward before this filter runs.
  */
 export function createHandStabilizer() {
-  const filter = new OneEuroSmoother(100, { minCutoff: 0.32, beta: 0.026, dCutoff: 0.5 });
+  const filter = new OneEuroSmoother(100, { minCutoff: 0.9, beta: 0.032, dCutoff: 0.5 });
   const deadband = 0.8;
   let output = null;
   return {

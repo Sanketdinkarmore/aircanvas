@@ -75,6 +75,7 @@ export function useWebSocket({ stream = null, enabled = false, mode = 'point' } 
   const noRetryRef = useRef(false);
   const awaitingRef = useRef(false);
   const awaitingSinceRef = useRef(0);
+  const roundTripRef = useRef(0);
   const capturerRef = useRef(null);
 
   const clearTimers = useCallback(() => {
@@ -92,6 +93,7 @@ export function useWebSocket({ stream = null, enabled = false, mode = 'point' } 
     const socket = socketRef.current;
     socketRef.current = null;
     awaitingRef.current = false;
+    roundTripRef.current = 0;
     sentModeRef.current = null;
     clearTracking();
     if (!socket) return;
@@ -188,11 +190,24 @@ export function useWebSocket({ stream = null, enabled = false, mode = 'point' } 
         }
         if (!message || typeof message !== 'object') return;
 
-        // A response arrived, so the next frame may be sent.
+        // A response arrived, so the next frame may be sent. Measure how long
+        // the full round trip took: capture, encode, network and backend.
+        let roundTrip = 0;
+        if (awaitingRef.current && awaitingSinceRef.current > 0) {
+          roundTrip = Math.max(0, Math.round(performance.now() - awaitingSinceRef.current));
+          roundTripRef.current = roundTripRef.current
+            ? Math.round(roundTripRef.current * 0.6 + roundTrip * 0.4)
+            : roundTrip;
+        }
         awaitingRef.current = false;
 
         if (message.type === 'tracking') {
-          publishTracking(message);
+          // The sample is already this old when it arrives. The canvas uses
+          // this value to move the hand point forward to the present time.
+          publishTracking({
+            ...message,
+            client_latency_ms: roundTripRef.current || roundTrip,
+          });
           setError((prev) => (prev ? null : prev));
           return;
         }
@@ -223,6 +238,7 @@ export function useWebSocket({ stream = null, enabled = false, mode = 'point' } 
         }
         socketRef.current = null;
         awaitingRef.current = false;
+        roundTripRef.current = 0;
         sentModeRef.current = null;
         clearTracking();
 

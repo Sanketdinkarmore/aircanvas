@@ -81,6 +81,14 @@ function DebugTelemetry({ camera, backend, gestureMode }) {
           </span>
         </div>
         <div className="kv-row">
+          <span className="kv-key">Round trip</span>
+          <span className="kv-val">
+            {live && typeof live.client_latency_ms === 'number'
+              ? `${Math.round(live.client_latency_ms)} ms`
+              : '—'}
+          </span>
+        </div>
+        <div className="kv-row">
           <span className="kv-key">Camera</span>
           <span className="kv-val">{CAMERA_STATUS_LABELS[camera.status] || 'Off'}</span>
         </div>

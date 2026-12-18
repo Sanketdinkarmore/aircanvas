@@ -2,6 +2,8 @@
 
 AirCanvas is a browser-based virtual drawing studio. You draw on a canvas with a mouse, pen, touch, or with hand gestures tracked by a webcam. The frontend owns the artwork. A small Python backend turns camera frames into hand-tracking data.
 
+**Live app:** https://aircanvas-seven.vercel.app/
+
 - Dark editor with a fixed **1280 × 800** document, color palette, brush size control, eraser, undo/redo, clear and PNG export.
 - Save artworks in the browser with IndexedDB. Name, rename, open and delete them from the Gallery.
 - Live webcam preview with permission handling, camera selection and clear error messages.
@@ -14,7 +16,7 @@ AirCanvas is a browser-based virtual drawing studio. You draw on a canvas with a
 
 ```text
 aircanvas/
-├── .venv/                       Project Python environment (local only, not deployed)
+├── .venv/                       Project Python environment (local only)
 ├── frontend/                    React + Vite editor
 │   └── src/
 │       ├── components/          Sidebar, Topbar, DrawingCanvas, Inspector panels, Gallery, ...
@@ -176,19 +178,21 @@ Camera tips:
 - Keep your hand inside the camera view and in good light.
 - The camera preview is mirrored, so a hand on the left of the preview draws on the left of the canvas.
 - Hold your hand steady at first to see the cursor and the gesture state in the camera panel.
-- Use the debug panel (`D`) to see FPS, confidence, gesture, drawing state and fingertip coordinates.
+- Use the debug panel (`D`) to see FPS, confidence, gesture, drawing state, fingertip coordinates, backend processing time and the round-trip time between this browser and the backend.
 
 Details of the hand drawing:
 
 - **Coordinate mapping:** camera x is flipped for the mirror view: `canvasX = (1 - point.x) × 1280`, `canvasY = point.y × 800`.
 - **Drawing point:** Point Mode uses the index fingertip. Pinch Mode uses the midpoint of the thumb tip and index tip. The backend `drawing_active` flag drives pen down and pen up. `hand_detected = false`, a cleared feed, an error or a mode switch ends the stroke.
 - **Strokes:** hand strokes use the same `{ id, tool, color, size, points }` format as mouse strokes. They use the active brush or eraser, color and size, pass through the selected smoothing algorithm, and commit through `onStrokeComplete`, so undo, redo, clear and export work.
-- **Hand stabilizer:** tracked points pass through a One Euro stabilizer (`createHandStabilizer` in `src/utils/smoothing.js`) tuned for 15 FPS, with a 0.8 document-pixel deadband. Hand stroke segments smaller than 1.6 document pixels are not drawn.
+- **Latency compensation:** a result arrives some time after the hand moved, because of the network round trip and backend work (`useWebSocket.js` measures this as `client_latency_ms`). `DrawingCanvas` uses the recent hand velocity to predict the point forward for that time, up to 400 ms. This keeps the cursor and ink near the present hand position on a remote backend. With a local backend the round trip is short and the prediction is almost zero.
+- **Hand stabilizer:** tracked points pass through a one-handed One Euro stabilizer (`createHandStabilizer` in `src/utils/smoothing.js`) with a 0.8 document-pixel deadband. It runs after the prediction step. Hand stroke segments smaller than 1.6 document pixels are not drawn.
 - **Cursor feedback:** the hand cursor has a minimum size, shows the active color, and glows solid when the pen is down. The mouse cursor hides while the mouse is over the canvas and the hand pen is up. A mouse stroke in progress has priority.
-- **Performance:** tracking messages do not use React state in the editor. `src/services/trackingFeed.js` holds the latest sample in a small store. `DrawingCanvas` subscribes and draws hand ink and moves the hand cursor directly, so 15 FPS updates do not re-render the editor. Only `CameraPreview` and the open debug telemetry panel subscribe to live values.
+- **Performance:** tracking messages do not use React state in the editor. `src/services/trackingFeed.js` holds the latest sample in a small store. `DrawingCanvas` subscribes and draws hand ink and moves the hand cursor directly, so tracking updates do not re-render the editor. Only `CameraPreview` and the open debug telemetry panel subscribe to live values.
 - **Gesture thresholds:** `pinch_on = 0.30`, `pinch_off = 0.42`, `finger_extended_ratio = 1.15`, `stability_frames = 2`. Open palm = lift; index only = draw in Point Mode; thumb and index touch = draw in Pinch Mode.
 - **Connection states:** `offline`, `connecting`, `waking` (still connecting after 2.5 s), `connected`, `reconnecting` (backs off from 1 s to 6 s) and `error`. The backend `model_unavailable` error stops automatic retries and shows a retry button. Changing Point/Pinch mode while connected sends `{"type":"config","mode":...}` on the same socket.
-- **Frames:** `src/utils/frameCapture.js` resizes camera frames so the largest side is 640 px and encodes JPEG at quality 0.72. `src/hooks/useWebSocket.js` targets 15 frames per second and sends one frame at a time, waiting for the result before sending the next.
+- **Frames:** `src/utils/frameCapture.js` resizes camera frames so the largest side is 640 px and encodes JPEG at quality 0.72. `src/hooks/useWebSocket.js` targets 15 frames per second and sends one frame at a time, waiting for the result before sending the next. The real frame rate is one frame per round trip, so a remote backend can run at a few frames per second. The prediction step covers this gap.
+- **Connection quality:** the round trip depends mostly on the distance between the browser and the backend host. Use a backend region near your users for the lowest delay.
 
 ### Hand-sign doodles
 
@@ -305,32 +309,6 @@ Codes: `invalid_frame`, `invalid_json`, `invalid_message`, `invalid_mode`, `mess
 6. `pipeline.py` builds the JSON response and the 30-frame FPS value.
 
 Tunable gesture values live in `GestureConfig` in `backend/gestures.py`. Doodle hold values live in `DoodleConfig` in `backend/doodles.py`.
-
----
-
-## Deployment — Render
-
-The repository includes `render.yaml` and `backend/Dockerfile`. The Docker image installs the OpenCV system libraries MediaPipe needs, which avoids the common `libGL.so.1` error on slim Linux hosts.
-
-1. Push the project to GitHub.
-2. In Render, choose **New → Blueprint** and select this repository. Render reads `render.yaml` and creates the `aircanvas-api` Docker web service.
-3. Set `CORS_ORIGINS` to the public frontend origin, for example `https://aircanvas.vercel.app`. Separate multiple origins with commas.
-4. After deploy, open `https://<service>.onrender.com/health`. A healthy service returns `"status":"ok"` and `"model_loaded":true`.
-5. Set `VITE_WS_URL=wss://<service>.onrender.com/ws/tracking` for the frontend build and host `frontend/dist` on any static host (Vercel, Netlify, Render Static Site).
-
-Manual Render settings if you do not use the Blueprint:
-
-- Runtime: **Docker**
-- Dockerfile path: `backend/Dockerfile`
-- Docker context: `.`
-- Health check path: `/health`
-- Environment: `APP_ENV=production`, `CORS_ORIGINS=https://<frontend-origin>`
-
-The free Render plan sleeps after idle time. The first request can take several seconds while the service and model start. The frontend shows a waking-up state and retries until the connection is ready.
-
-The local `.venv` is not copied into the image (see `.dockerignore`) and never goes to GitHub (see `.gitignore`). `prd.md` is also excluded from git.
-
----
 
 ## Privacy
 
